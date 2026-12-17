@@ -1,28 +1,63 @@
 services:
-  catalog:
+  catalog1:
     build: ./catalog
-    container_name: catalog-service
+    container_name: catalog-replica-1
     ports:
       - "5001:5001"
     environment:
+      REPLICA_ID: "1"
       CATALOG_DB: /data/catalog.db
+      FRONTEND_URL: http://frontend:5000
     volumes:
-      - catalog_data:/data
+      - catalog_data_1:/data
     networks:
       - bazar-network
 
-  order:
+  catalog2:
+    build: ./catalog
+    container_name: catalog-replica-2
+    ports:
+      - "5003:5001"
+    environment:
+      REPLICA_ID: "2"
+      CATALOG_DB: /data/catalog.db
+      FRONTEND_URL: http://frontend:5000
+    volumes:
+      - catalog_data_2:/data
+    networks:
+      - bazar-network
+
+  order1:
     build: ./order
-    container_name: order-service
+    container_name: order-replica-1
     ports:
       - "5002:5002"
     environment:
-      CATALOG_URL: http://catalog:5001
+      REPLICA_ID: "1"
+      CATALOG_URL: http://catalog1:5001
       ORDER_DB: /data/orders.db
     volumes:
-      - order_data:/data
+      - order_data_1:/data
     depends_on:
-      - catalog
+      - catalog1
+      - catalog2
+    networks:
+      - bazar-network
+
+  order2:
+    build: ./order
+    container_name: order-replica-2
+    ports:
+      - "5004:5002"
+    environment:
+      REPLICA_ID: "2"
+      CATALOG_URL: http://catalog2:5001
+      ORDER_DB: /data/orders.db
+    volumes:
+      - order_data_2:/data
+    depends_on:
+      - catalog1
+      - catalog2
     networks:
       - bazar-network
 
@@ -32,17 +67,21 @@ services:
     ports:
       - "5000:5000"
     environment:
-      CATALOG_URL: http://catalog:5001
-      ORDER_URL: http://order:5002
+      CATALOG_URLS: "http://catalog1:5001,http://catalog2:5001"
+      ORDER_URLS: "http://order1:5002,http://order2:5002"
     depends_on:
-      - catalog
-      - order
+      - catalog1
+      - catalog2
+      - order1
+      - order2
     networks:
       - bazar-network
 
 volumes:
-  catalog_data:
-  order_data:
+  catalog_data_1:
+  catalog_data_2:
+  order_data_1:
+  order_data_2:
 
 networks:
   bazar-network:
