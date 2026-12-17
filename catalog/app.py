@@ -1,9 +1,18 @@
 from flask import Flask, request, jsonify
 from database import get_connection, initialize_database
 import logging
+import os
+import requests
+
+
+
 
 app = Flask(__name__)
 
+FRONTEND_URL = os.getenv(
+    "FRONTEND_URL", "http://frontend:5000"
+
+)
 # Display service logs in the terminal
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("CatalogService")
@@ -11,7 +20,29 @@ logger = logging.getLogger("CatalogService")
 
 # Initialize the database
 initialize_database()
+def invalidate_frontend_cache(item_id):
+    try:
+        response = requests.post(
+            f"{FRONTEND_URL}/invalidate/{item_id}",
+            timeout=5
+        )
 
+        if response.status_code != 200:
+            logger.error(
+                "Cache invalidation failed for book %d",
+                item_id
+            )
+            return False
+
+        logger.info(
+            "Cache invalidated for book %d",
+            item_id
+        )
+        return True
+
+    except requests.RequestException:
+        logger.exception("Frontend cache service is unavailable")
+        return False
 
 # Health check endpoint
 @app.route("/health", methods=["GET"])
@@ -148,6 +179,11 @@ def update_book(item_id):
         return jsonify({
             "error": "A JSON object is required"
         }), 400
+
+    if not invalidate_frontend_cache(item_id):
+        return jsonify({
+            "error": "Cache invalidation failed. Update was not performed."
+        }), 503
 
     conn = get_connection()
 

@@ -1,25 +1,70 @@
+
 from flask import Flask, jsonify
 import requests
 import os
 import logging
+import threading
 
 app = Flask(__name__)
 
-# Backend services URLs
-CATALOG_URL = os.getenv(
-    "CATALOG_URL", "http://localhost:5001"
-)
+CATALOG_URLS = [
+    url.strip()
+    for url in os.getenv(
+        "CATALOG_URLS",
+        os.getenv("CATALOG_URL", "http://localhost:5001")
+    ).split(",")
+    if url.strip()
+]
 
-ORDER_URL = os.getenv(
-    "ORDER_URL", "http://localhost:5002"
-)
+ORDER_URLS = [
+    url.strip()
+    for url in os.getenv(
+        "ORDER_URLS",
+        os.getenv("ORDER_URL", "http://localhost:5002")
+    ).split(",")
+    if url.strip()
+]
 
-# Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("FrontendService")
 
+catalog_index = 0
+order_index = 0
 
-# Health check
+catalog_lock = threading.Lock()
+order_lock = threading.Lock()
+cache_lock = threading.Lock()
+
+book_cache = {}
+cache_versions = {}
+
+cache_stats = {
+    "hits": 0,
+    "misses": 0,
+    "invalidations": 0
+}
+
+
+def get_catalog_url():
+    global catalog_index
+
+    with catalog_lock:
+        url = CATALOG_URLS[catalog_index]
+        catalog_index = (catalog_index + 1) % len(CATALOG_URLS)
+
+    return url
+
+
+def get_order_url():
+    global order_index
+
+    with order_lock:
+        url = ORDER_URLS[order_index]
+        order_index = (order_index + 1) % len(ORDER_URLS)
+
+    return url
+
+
 @app.route("/health", methods=["GET"])
 def health():
     return jsonify({
@@ -28,57 +73,122 @@ def health():
     }), 200
 
 
-# Search books by topic
 @app.route("/search/<topic>", methods=["GET"])
 def search(topic):
     try:
+        url = get_catalog_url()
         response = requests.get(
-            f"{CATALOG_URL}/search/{topic}",
+            f"{url}/search/{topic}",
             timeout=5
         )
 
         return jsonify(response.json()), response.status_code
 
     except requests.RequestException:
+        logger.exception("Catalog Service is unavailable")
         return jsonify({
             "error": "Catalog Service is unavailable"
         }), 503
 
 
-# Get book information
 @app.route("/info/<int:item_id>", methods=["GET"])
 def info(item_id):
+
+    with cache_lock:
+        version = cache_versions.get(item_id, 0)
+
+        if item_id in book_cache:
+            cache_stats["hits"] += 1
+            logger.info("Cache HIT: book_id=%d", item_id)
+            return jsonify(book_cache[item_id]), 200
+
+        cache_stats["misses"] += 1
+        logger.info("Cache MISS: book_id=%d", item_id)
+
     try:
+        url = get_catalog_url()
         response = requests.get(
-            f"{CATALOG_URL}/info/{item_id}",
+            f"{url}/info/{item_id}",
             timeout=5
         )
 
-        return jsonify(response.json()), response.status_code
+        if response.status_code != 200:
+            return jsonify(response.json()), response.status_code
+
+        result = response.json()
+
+        with cache_lock:
+            if cache_versions.get(item_id, 0) == version:
+                book_cache[item_id] = result
+
+        return jsonify(result), 200
 
     except requests.RequestException:
+        logger.exception("Catalog Service is unavailable")
         return jsonify({
             "error": "Catalog Service is unavailable"
         }), 503
 
 
-# Purchase a book
+@app.route("/invalidate/<int:item_id>", methods=["POST"])
+def invalidate(item_id):
+    with cache_lock:
+        book_cache.pop(item_id, None)
+        cache_versions[item_id] = cache_versions.get(item_id, 0) + 1
+        cache_stats["invalidations"] += 1
+
+    logger.info("Cache invalidated: book_id=%d", item_id)
+
+    return jsonify({
+        "message": "Cache invalidated successfully",
+        "book_id": item_id
+    }), 200
+
+
+@app.route("/cache/stats", methods=["GET"])
+def cache_statistics():
+    with cache_lock:
+        return jsonify({
+            "cached_books": len(book_cache),
+            "hits": cache_stats["hits"],
+            "misses": cache_stats["misses"],
+            "invalidations": cache_stats["invalidations"]
+        }), 200
+
+
+@app.route("/cache/clear", methods=["POST"])
+def clear_cache():
+    with cache_lock:
+        book_cache.clear()
+        cache_stats["hits"] = 0
+        cache_stats["misses"] = 0
+        cache_stats["invalidations"] = 0
+
+    logger.info("Cache cleared")
+
+    return jsonify({
+        "message": "Cache cleared successfully"
+    }), 200
+
+
 @app.route("/purchase/<int:item_id>", methods=["POST"])
 def purchase(item_id):
     try:
+        url = get_order_url()
         response = requests.post(
-            f"{ORDER_URL}/purchase/{item_id}",
+            f"{url}/purchase/{item_id}",
             timeout=10
         )
 
         result = response.json()
 
         if response.status_code == 200:
-            logger.info("bought book %s", result["book"])
+            logger.info("Book purchased: %s", result.get("book"))
 
         return jsonify(result), response.status_code
 
     except requests.RequestException:
+        logger.exception("Order Service is unavailable")
         return jsonify({
             "error": "Order Service is unavailable"
         }), 503

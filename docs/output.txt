@@ -211,3 +211,99 @@ Stock after purchases:
 Saved orders:
 [(1, 2, 'RPCs for Noobs', 50.0, '2026-11-26T21:23:38'), (2, 2, 'RPCs for Noobs', 50.0, '2026-11-26T21:25:40'), (3, 2, 'RPCs for Noobs', 50.0, '2026-11-26T21:25:40'), (4, 2, 'RPCs for Noobs', 50.0, '2026-11-26T21:25:40'), (5, 2, 'RPCs for Noobs', 50.0, '2026-11-26T21:25:40')]
 
+Lab 2 - Frontend Cache Testing
+
+Test 1: Cache Hit and Miss
+
+First request for book ID 1:
+Cache MISS - Data fetched from Catalog Service.
+
+Second request for book ID 1:
+Cache HIT - Data returned from memory.
+
+Third request for book ID 1:
+Cache HIT - Data returned from memory.
+
+Test 2: Cache Invalidation
+
+Sent POST request to /invalidate/1.
+The cached book was successfully removed.
+
+Next request for book ID 1:
+Cache MISS - Data fetched again from Catalog Service.
+
+Final Cache Statistics:
+Cached Books: 1
+Cache Hits: 2
+Cache Misses: 2
+Invalidations: 1
+
+Result: Cache and invalidation tests passed.
+
+Lab 2 - Performance Testing
+
+Experiment: Cache ON
+Number of requests: 30
+Average response time: 0.002286 seconds
+Minimum response time: 0.001959 seconds
+Maximum response time: 0.003190 seconds
+
+Experiment: Cache OFF
+Number of requests: 30
+Cache was cleared before every request.
+Average response time: 0.014160 seconds
+Minimum response time: 0.005745 seconds
+Maximum response time: 0.018520 seconds
+
+Cache Miss Latency:
+Average: 14.160 milliseconds
+
+Performance Comparison:
+Cache ON was approximately 6.19 times faster.
+Response time was reduced by approximately 83.85%.
+
+Conclusion:
+The experiment shows that the in-memory cache reduces
+response time for repeated book information requests.
+
+Lab 2 - Purchase Testing
+
+Initial book quantity: 10
+Purchase request: Successful
+Remaining quantity returned by Order Service: 9
+
+Frontend quantity before clearing cache: 10
+Frontend quantity after clearing cache: 9
+
+Result:
+The database was updated successfully after purchase.
+However, the Frontend returned stale cached data.
+After clearing the cache, the updated quantity was displayed.
+
+Conclusion:
+Automatic cache invalidation is not integrated yet.
+The Catalog or Order service must invalidate the
+Frontend cache before performing a write operation.
+
+Lab 2 - Automatic Cache Invalidation Testing
+
+Initial quantity: 9
+Purchase result: Successful
+Remaining quantity from Order Service: 8
+Quantity returned by Frontend without manual cache clearing: 8
+
+Cache Statistics:
+Cached books: 1
+Cache hits: 0
+Cache misses: 2
+Invalidations: 1
+
+Result:
+Automatic cache invalidation worked successfully.
+The Frontend returned the updated quantity after purchase
+without manually clearing the cache.
+
+Note:
+This test used one Catalog instance and one Order instance.
+Replica synchronization and concurrent consistency tests
+are still required.
