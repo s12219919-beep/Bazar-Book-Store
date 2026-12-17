@@ -307,3 +307,54 @@ Note:
 This test used one Catalog instance and one Order instance.
 Replica synchronization and concurrent consistency tests
 are still required.
+
+Lab 2 - Catalog Replication Testing
+Implemented by Jana
+
+Test 1: Primary Price Update
+Price changed from 40 to 45.
+Both Catalog replicas and Frontend returned 45.
+Automatic cache invalidation succeeded.
+Result: PASSED
+
+Test 2: Secondary Quantity Update
+Quantity changed from 10 to 9.
+Both replicas and Frontend returned quantity 9.
+Version: 2
+Result: PASSED
+
+Test 3: Concurrent Writes
+Two concurrent quantity decrements were submitted.
+Initial quantity: 9
+Final quantity: 7
+Version: 4
+No lost updates were observed.
+Result: PASSED
+
+Test 4: Replica Failure
+Catalog 2 was stopped.
+A price update to 46 returned HTTP 503.
+Frontend and primary reads returned HTTP 503
+while replication was pending.
+Result: PASSED
+
+Test 5: Replication Recovery
+Catalog 2 was restarted.
+Pending replication was recovered successfully.
+
+Final values:
+Price: 46
+Quantity: 7
+Version: 5
+
+Both Catalog replicas and Frontend returned
+the same updated book information.
+
+Result: PASSED
+
+Limitations:
+The design uses synchronous primary-backup replication
+with manual recovery and no automatic failover.
+These tests validate the tested scenarios.
+Further integration and concurrent read/write testing
+are required. Order replication is not implemented yet.
