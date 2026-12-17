@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import {
   Search,
   ShoppingBag,
@@ -18,10 +18,62 @@ import './App.css'
 
 const categories = ['All Books']
 
+
+const PENDING_PURCHASES_KEY = 'bazar.pendingPurchases.v1'
+
+function readPendingPurchases() {
+  return JSON.parse(
+    sessionStorage.getItem(PENDING_PURCHASES_KEY) || '{}'
+  )
+}
+
+function restorePendingCart() {
+  try {
+    return Object.values(readPendingPurchases())
+      .map(entry => entry.book)
+  } catch {
+    return []
+  }
+}
+
+function rememberPurchase(item) {
+  const pending = readPendingPurchases()
+
+  if (pending[item.id]) {
+    return pending[item.id].requestId
+  }
+
+  const requestId = crypto.randomUUID()
+
+  pending[item.id] = {
+    requestId,
+    book: { ...item, quantity: 1 }
+  }
+
+  sessionStorage.setItem(
+    PENDING_PURCHASES_KEY,
+    JSON.stringify(pending)
+  )
+
+  return requestId
+}
+
+function forgetPurchase(bookId, requestId) {
+  const pending = readPendingPurchases()
+
+  if (pending[bookId]?.requestId === requestId) {
+    delete pending[bookId]
+    sessionStorage.setItem(
+      PENDING_PURCHASES_KEY,
+      JSON.stringify(pending)
+    )
+  }
+}
+
 function App() {
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('All Books')
-  const [cart, setCart] = useState([])
+  const [cart, setCart] = useState(restorePendingCart)
   const [favorites, setFavorites] = useState([])
   const [mobileMenu, setMobileMenu] = useState(false)
   const [books, setBooks] = useState([])
@@ -30,6 +82,7 @@ function App() {
   const [cartOpen, setCartOpen] = useState(false)
   const [favoritesOpen, setFavoritesOpen] = useState(false)
   const [checkoutLoading, setCheckoutLoading] = useState(false)
+  const checkoutBusy = useRef(false)
   const [notice, setNotice] = useState(null)
 
   const loadBooks = async () => {
@@ -103,6 +156,7 @@ function App() {
   }
 
   const addToCart = book => {
+    if (checkoutBusy.current) return
     const existing = cart.find(item => item.id === book.id)
     const currentQuantity = existing ? existing.quantity : 0
 
@@ -128,6 +182,7 @@ function App() {
   }
 
   const updateCartQuantity = (bookId, change) => {
+    if (checkoutBusy.current) return
     const book = books.find(item => item.id === bookId)
 
     setCart(cart.map(item => {
@@ -137,7 +192,7 @@ function App() {
 
       if (newQuantity <= 0) return item
 
-      if (newQuantity > book.quantity) {
+      if (change > 0 && (!book || newQuantity > book.quantity)) {
         setNotice({
           type: 'error',
           message: 'Not enough books available in stock.'
@@ -150,96 +205,136 @@ function App() {
   }
 
   const removeFromCart = bookId => {
+    if (checkoutBusy.current) return
+
+    if (readPendingPurchases()[bookId]) {
+      setNotice({
+        type: 'error',
+        message: 'Retry the pending purchase before removing this book.'
+      })
+      return
+    }
+
     setCart(cart.filter(item => item.id !== bookId))
   }
 
-  const checkout = async () => {
-    if (cart.length === 0 || checkoutLoading) return
 
+  const checkout = async () => {
+    if (cart.length === 0 || checkoutBusy.current) return
+
+    checkoutBusy.current = true
     setCheckoutLoading(true)
     setNotice(null)
 
     const purchased = []
     const failed = []
 
-    for (const item of cart) {
-      let remaining = item.quantity
+    try {
+      purchaseLoop:
+      for (const item of cart) {
+        for (let i = 0; i < item.quantity; i++) {
+          let requestId = null
 
-      for (let i = 0; i < item.quantity; i++) {
-        try {
-          const response = await fetch(`/api/purchase/${item.id}`, {
-            method: 'POST'
-          })
+          try {
+            requestId = rememberPurchase(item)
 
-          const result = await response.json()
+            const response = await fetch(
+              `/api/purchase/${item.id}`,
+              {
+                method: 'POST',
+                headers: {
+                  'Idempotency-Key': requestId
+                }
+              }
+            )
 
-          if (!response.ok) {
+            const result = await response.json()
+
+            if (result.request_id !== requestId) {
+              throw new Error('Unexpected purchase response')
+            }
+
+            if (!response.ok) {
+              if ([400, 404, 409].includes(response.status)) {
+                forgetPurchase(item.id, requestId)
+
+                failed.push({
+                  title: item.title,
+                  message: result.error || 'Purchase rejected'
+                })
+
+                break
+              }
+
+              failed.push({
+                title: item.title,
+                message: `Purchase pending. Retry with the same request. ID: ${requestId}`
+              })
+
+              break purchaseLoop
+            }
+
+            if (!result.order_id) {
+              throw new Error('Missing order ID')
+            }
+
+            forgetPurchase(item.id, requestId)
+
+            purchased.push({
+              id: item.id,
+              title: item.title,
+              orderId: result.order_id
+            })
+
+          } catch {
             failed.push({
               title: item.title,
-              message: result.error || result.message || 'Purchase failed'
+              message: requestId
+                ? `Purchase outcome unknown. Retry safely. ID: ${requestId}`
+                : 'Unable to prepare a safe purchase.'
             })
-            break
+
+            break purchaseLoop
           }
-
-          remaining--
-
-          purchased.push({
-            id: item.id,
-            title: item.title,
-            orderId: result.order_id,
-            remaining: result.remaining_quantity
-          })
-        } catch (err) {
-          failed.push({
-            title: item.title,
-            message: 'Could not connect to the Order Service.'
-          })
-          break
         }
       }
 
-      if (remaining > 0 && failed.length === 0) {
-        failed.push({
-          title: item.title,
-          message: 'Some copies could not be purchased.'
+      const purchasedCounts = {}
+
+      purchased.forEach(item => {
+        purchasedCounts[item.id] =
+          (purchasedCounts[item.id] || 0) + 1
+      })
+
+      setCart(currentCart =>
+        currentCart.map(item => ({
+          ...item,
+          quantity: item.quantity -
+            (purchasedCounts[item.id] || 0)
+        })).filter(item => item.quantity > 0)
+      )
+
+      await loadBooks()
+
+      if (purchased.length > 0 && failed.length === 0) {
+        setNotice({
+          type: 'success',
+          message: `Purchase successful! ${purchased.length} order(s) completed. Order IDs: ${purchased.map(item => item.orderId).join(', ')}`
+        })
+
+        setCartOpen(false)
+
+      } else {
+        setNotice({
+          type: 'error',
+          message: `${purchased.length} purchase(s) completed. ${failed.map(item => `${item.title}: ${item.message}`).join('; ')}`
         })
       }
+
+    } finally {
+      checkoutBusy.current = false
+      setCheckoutLoading(false)
     }
-
-    const purchasedCounts = {}
-
-    purchased.forEach(item => {
-      purchasedCounts[item.id] = (purchasedCounts[item.id] || 0) + 1
-    })
-
-    setCart(currentCart =>
-      currentCart.map(item => ({
-        ...item,
-        quantity: item.quantity - (purchasedCounts[item.id] || 0)
-      })).filter(item => item.quantity > 0)
-    )
-
-    await loadBooks()
-
-    if (purchased.length > 0 && failed.length === 0) {
-      setNotice({
-        type: 'success',
-        message: `Purchase successful! ${purchased.length} order(s) completed. Order IDs: ${purchased.map(item => item.orderId).join(', ')}`
-      })
-      setCartOpen(false)
-    } else if (purchased.length > 0) {
-      setNotice({
-        type: 'error',
-        message: `${purchased.length} purchase(s) completed. Some purchases failed: ${failed.map(item => `${item.title}: ${item.message}`).join('; ')}`
-      })
-    } else {
-      setNotice({
-        type: 'error',
-        message: failed.map(item => `${item.title}: ${item.message}`).join('; ')
-      })
-    }
-
-    setCheckoutLoading(false)
   }
 
   const renderBookCard = book => {
