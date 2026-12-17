@@ -220,6 +220,20 @@ The following scenarios were tested successfully:
 Detailed experimental results are available in
 [output.txt](output.txt).
 
+## Web Application Integration
+
+The React web application runs on port 5173 using Vite.
+Its API proxy forwards requests to Frontend on port 5000.
+
+Each purchased copy receives a unique idempotency key.
+Pending purchase identifiers are retained in sessionStorage
+for safe retries within the same browser tab session.
+
+The backend handles stock validation, replication and recovery.
+The browser application runs separately from Docker Compose.
+
+Web integration test results are recorded in output.txt.
+
 ## Known Limitations
 
 - Fixed primary replicas without automatic failover.

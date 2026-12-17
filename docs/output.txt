@@ -486,3 +486,53 @@ and manual recovery.
 
 These results validate the tested scenarios but do not
 formally prove consistency under every possible failure.
+
+Lab 2 - Web Application Integration Testing
+
+Test 1: End-to-End Web Purchase
+Book ID: 2
+Book: RPCs for Noobs
+Initial quantity: 5
+Final quantity: 4
+Order ID: 6
+The website displayed purchase success.
+Both Catalog replicas and Frontend returned quantity 4.
+Both Order replicas stored the same order record.
+Result: PASSED
+
+Test 2: Multiple Copies with Idempotent Checkout
+Initial quantity: 4
+Purchased copies: 2
+Final quantity: 2
+Order IDs: 7 and 8
+Both Order replicas contained eight identical order records.
+The website displayed success for both purchases.
+Result: PASSED
+
+Test 3: Web Checkout Failure and Recovery
+Catalog replica 2 was stopped.
+The website displayed a pending purchase notification.
+Frontend, Catalog and Order reads returned HTTP 503.
+
+Catalog replica 2 was restarted.
+The pending purchase was retried from the web application.
+The original purchase request ID was retained.
+
+Final quantity: 1
+Order ID: 9
+Request stage: completed
+HTTP status: 200
+Both Order replicas contained nine identical order records.
+
+The original request ID was verified directly in SQLite.
+No duplicate stock decrement was observed.
+Result: PASSED
+
+Web Build:
+Production build completed successfully using npm run build.
+
+Limitations:
+Pending web purchases are stored in browser sessionStorage.
+Recovery is supported within the same browser tab session,
+not across all devices or closed browser sessions.
+The web application is currently run separately using Vite.

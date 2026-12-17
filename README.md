@@ -10,6 +10,24 @@ with replication, caching and load balancing.
 
 The Lab 1 documentation is preserved below.
 
+### Running the Web Application
+
+Requirements: Node.js and npm.
+
+Start backend services:
+
+    sudo docker compose up -d --build
+
+In another terminal, run:
+
+    cd web
+    npm ci
+    npm run dev -- --port 5173 --strictPort
+
+Open http://localhost:5173/ in your browser.
+
+The Vite proxy forwards API requests to Frontend on port 5000.
+
 ## Distributed Systems - Lab 1
 
 Bazar is a distributed online bookstore implemented
