@@ -1,5 +1,15 @@
 # Bazar Book Store
 
+## Distributed Systems - Lab 2
+
+The current Lab 2 configuration runs five service instances
+with replication, caching and load balancing.
+
+- [Lab 2 System Design](docs/lab2-design.md)
+- [Testing Results](docs/output.txt)
+
+The Lab 1 documentation is preserved below.
+
 ## Distributed Systems - Lab 1
 
 Bazar is a distributed online bookstore implemented

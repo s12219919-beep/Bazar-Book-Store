@@ -432,3 +432,57 @@ Automatic failover is not implemented.
 Catalog and Order do not share a distributed ACID transaction.
 These tests do not constitute a formal proof of strong
 consistency under every possible failure scenario.
+
+Lab 2 - Final Integration Testing
+Implemented by Jana
+
+Test 1: Round Robin Load Balancing
+Four search requests were submitted through Frontend.
+Catalog replica 1 received two requests.
+Catalog replica 2 received two requests.
+Frontend logs also confirmed that purchase requests
+were forwarded to both Order replicas.
+Result: PASSED
+
+Test 2: Cache Invalidation Failure
+Frontend was stopped.
+A price update from 46 to 47 was attempted.
+HTTP status: 503
+Both Catalog replicas retained price 46.
+No database update was performed.
+Frontend was restarted successfully.
+Result: PASSED
+
+Test 3: Concurrent Reads and Writes
+Price update: 46 to 47
+Quantity: 2
+Total concurrent reads: 90
+
+Frontend:
+Old price responses: 5
+New price responses: 24
+HTTP 503 responses: 1
+
+Catalog replica 1:
+Old price responses: 4
+New price responses: 26
+HTTP 503 responses: 0
+
+Catalog replica 2:
+Old price responses: 3
+New price responses: 26
+HTTP 503 responses: 1
+
+Post-update verification:
+15 read requests returned HTTP 200 and price 47.
+No stale values were observed after the completed update.
+Result: PASSED
+
+Conclusion:
+The tested scenarios demonstrate successful integration
+of round robin load balancing, synchronous replication,
+cache invalidation, concurrency protection, idempotency
+and manual recovery.
+
+These results validate the tested scenarios but do not
+formally prove consistency under every possible failure.
