@@ -211,3 +211,278 @@ Stock after purchases:
 Saved orders:
 [(1, 2, 'RPCs for Noobs', 50.0, '2026-11-26T21:23:38'), (2, 2, 'RPCs for Noobs', 50.0, '2026-11-26T21:25:40'), (3, 2, 'RPCs for Noobs', 50.0, '2026-11-26T21:25:40'), (4, 2, 'RPCs for Noobs', 50.0, '2026-11-26T21:25:40'), (5, 2, 'RPCs for Noobs', 50.0, '2026-11-26T21:25:40')]
 
+Lab 2 - Frontend Cache Testing
+
+Test 1: Cache Hit and Miss
+
+First request for book ID 1:
+Cache MISS - Data fetched from Catalog Service.
+
+Second request for book ID 1:
+Cache HIT - Data returned from memory.
+
+Third request for book ID 1:
+Cache HIT - Data returned from memory.
+
+Test 2: Cache Invalidation
+
+Sent POST request to /invalidate/1.
+The cached book was successfully removed.
+
+Next request for book ID 1:
+Cache MISS - Data fetched again from Catalog Service.
+
+Final Cache Statistics:
+Cached Books: 1
+Cache Hits: 2
+Cache Misses: 2
+Invalidations: 1
+
+Result: Cache and invalidation tests passed.
+
+Lab 2 - Performance Testing
+
+Experiment: Cache ON
+Number of requests: 30
+Average response time: 0.002286 seconds
+Minimum response time: 0.001959 seconds
+Maximum response time: 0.003190 seconds
+
+Experiment: Cache OFF
+Number of requests: 30
+Cache was cleared before every request.
+Average response time: 0.014160 seconds
+Minimum response time: 0.005745 seconds
+Maximum response time: 0.018520 seconds
+
+Cache Miss Latency:
+Average: 14.160 milliseconds
+
+Performance Comparison:
+Cache ON was approximately 6.19 times faster.
+Response time was reduced by approximately 83.85%.
+
+Conclusion:
+The experiment shows that the in-memory cache reduces
+response time for repeated book information requests.
+
+Lab 2 - Purchase Testing
+
+Initial book quantity: 10
+Purchase request: Successful
+Remaining quantity returned by Order Service: 9
+
+Frontend quantity before clearing cache: 10
+Frontend quantity after clearing cache: 9
+
+Result:
+The database was updated successfully after purchase.
+However, the Frontend returned stale cached data.
+After clearing the cache, the updated quantity was displayed.
+
+Conclusion:
+Automatic cache invalidation is not integrated yet.
+The Catalog or Order service must invalidate the
+Frontend cache before performing a write operation.
+
+Lab 2 - Automatic Cache Invalidation Testing
+
+Initial quantity: 9
+Purchase result: Successful
+Remaining quantity from Order Service: 8
+Quantity returned by Frontend without manual cache clearing: 8
+
+Cache Statistics:
+Cached books: 1
+Cache hits: 0
+Cache misses: 2
+Invalidations: 1
+
+Result:
+Automatic cache invalidation worked successfully.
+The Frontend returned the updated quantity after purchase
+without manually clearing the cache.
+
+Note:
+This test used one Catalog instance and one Order instance.
+Replica synchronization and concurrent consistency tests
+are still required.
+
+Lab 2 - Catalog Replication Testing
+Implemented by Jana
+
+Test 1: Primary Price Update
+Price changed from 40 to 45.
+Both Catalog replicas and Frontend returned 45.
+Automatic cache invalidation succeeded.
+Result: PASSED
+
+Test 2: Secondary Quantity Update
+Quantity changed from 10 to 9.
+Both replicas and Frontend returned quantity 9.
+Version: 2
+Result: PASSED
+
+Test 3: Concurrent Writes
+Two concurrent quantity decrements were submitted.
+Initial quantity: 9
+Final quantity: 7
+Version: 4
+No lost updates were observed.
+Result: PASSED
+
+Test 4: Replica Failure
+Catalog 2 was stopped.
+A price update to 46 returned HTTP 503.
+Frontend and primary reads returned HTTP 503
+while replication was pending.
+Result: PASSED
+
+Test 5: Replication Recovery
+Catalog 2 was restarted.
+Pending replication was recovered successfully.
+
+Final values:
+Price: 46
+Quantity: 7
+Version: 5
+
+Both Catalog replicas and Frontend returned
+the same updated book information.
+
+Result: PASSED
+
+Limitations:
+The design uses synchronous primary-backup replication
+with manual recovery and no automatic failover.
+These tests validate the tested scenarios.
+Further integration and concurrent read/write testing
+are required. Order replication is not implemented yet.
+
+Lab 2 - Order Replication Testing
+Implemented by Jana
+
+Test 1: Order Replication and Cache Invalidation
+Initial quantity: 7
+Final quantity: 6
+Order ID: 1
+HTTP status: 200
+Both Order replicas stored identical order records.
+Both Catalog replicas and Frontend returned quantity 6.
+Result: PASSED
+
+Test 2: Idempotency
+The same purchase request ID was submitted twice.
+HTTP status: 200
+Quantity remained 6.
+Order ID remained 1.
+No duplicate order was created.
+Result: PASSED
+
+Test 3: Concurrent Purchases
+Two concurrent purchases were submitted to different
+Order replicas.
+Initial quantity: 6
+Final quantity: 4
+Order IDs: 2 and 3
+Both requests returned HTTP 200.
+No lost updates were observed.
+Both Order replicas contained three identical records.
+Result: PASSED
+
+Test 4: Order Replica Failure
+Order replica 2 was stopped.
+A new purchase returned HTTP 503.
+Quantity remained 4.
+The number of orders remained 3.
+Result: PASSED
+
+Test 5: Order Replica Recovery
+Order replica 2 was restarted.
+The rejected purchase was retried using the same request ID.
+HTTP status: 200
+Order ID: 4
+Final quantity: 3
+Both Order replicas contained four identical records.
+Result: PASSED
+
+Test 6: Pending Purchase Recovery
+Catalog replica 2 was stopped during the purchase test.
+The purchase returned HTTP 503.
+Frontend, Catalog and Order reads returned HTTP 503
+while the operation was pending.
+
+Catalog replica 2 was restarted.
+The pending purchase was recovered using its request ID.
+HTTP status: 200
+Order ID: 5
+Final quantity: 2
+Both Order replicas contained five identical records.
+No duplicate stock decrement was observed.
+Result: PASSED
+
+Conclusion:
+Synchronous primary-backup replication, idempotent
+purchases, cache invalidation and manual recovery
+worked successfully in the tested scenarios.
+
+Limitations:
+The system uses fixed primary replicas and manual recovery.
+Automatic failover is not implemented.
+Catalog and Order do not share a distributed ACID transaction.
+These tests do not constitute a formal proof of strong
+consistency under every possible failure scenario.
+
+Lab 2 - Final Integration Testing
+Implemented by Jana
+
+Test 1: Round Robin Load Balancing
+Four search requests were submitted through Frontend.
+Catalog replica 1 received two requests.
+Catalog replica 2 received two requests.
+Frontend logs also confirmed that purchase requests
+were forwarded to both Order replicas.
+Result: PASSED
+
+Test 2: Cache Invalidation Failure
+Frontend was stopped.
+A price update from 46 to 47 was attempted.
+HTTP status: 503
+Both Catalog replicas retained price 46.
+No database update was performed.
+Frontend was restarted successfully.
+Result: PASSED
+
+Test 3: Concurrent Reads and Writes
+Price update: 46 to 47
+Quantity: 2
+Total concurrent reads: 90
+
+Frontend:
+Old price responses: 5
+New price responses: 24
+HTTP 503 responses: 1
+
+Catalog replica 1:
+Old price responses: 4
+New price responses: 26
+HTTP 503 responses: 0
+
+Catalog replica 2:
+Old price responses: 3
+New price responses: 26
+HTTP 503 responses: 1
+
+Post-update verification:
+15 read requests returned HTTP 200 and price 47.
+No stale values were observed after the completed update.
+Result: PASSED
+
+Conclusion:
+The tested scenarios demonstrate successful integration
+of round robin load balancing, synchronous replication,
+cache invalidation, concurrency protection, idempotency
+and manual recovery.
+
+These results validate the tested scenarios but do not
+formally prove consistency under every possible failure.

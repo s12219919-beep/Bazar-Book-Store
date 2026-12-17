@@ -48,6 +48,29 @@ def initialize_database():
             VALUES (?, ?, ?, ?, ?)
         """, books)
 
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS replication_state (
+            item_id INTEGER PRIMARY KEY,
+            version INTEGER NOT NULL DEFAULT 0,
+            pending INTEGER NOT NULL DEFAULT 0
+        )
+    """)
+
+    cursor.execute("""
+        INSERT OR IGNORE INTO replication_state (item_id)
+        SELECT id FROM books
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS catalog_operations (
+            request_id TEXT PRIMARY KEY,
+            item_id INTEGER NOT NULL,
+            payload TEXT NOT NULL,
+            result_json TEXT NOT NULL,
+            version INTEGER NOT NULL
+        )
+    """)
+
     conn.commit()
     conn.close()
 
