@@ -358,3 +358,77 @@ with manual recovery and no automatic failover.
 These tests validate the tested scenarios.
 Further integration and concurrent read/write testing
 are required. Order replication is not implemented yet.
+
+Lab 2 - Order Replication Testing
+Implemented by Jana
+
+Test 1: Order Replication and Cache Invalidation
+Initial quantity: 7
+Final quantity: 6
+Order ID: 1
+HTTP status: 200
+Both Order replicas stored identical order records.
+Both Catalog replicas and Frontend returned quantity 6.
+Result: PASSED
+
+Test 2: Idempotency
+The same purchase request ID was submitted twice.
+HTTP status: 200
+Quantity remained 6.
+Order ID remained 1.
+No duplicate order was created.
+Result: PASSED
+
+Test 3: Concurrent Purchases
+Two concurrent purchases were submitted to different
+Order replicas.
+Initial quantity: 6
+Final quantity: 4
+Order IDs: 2 and 3
+Both requests returned HTTP 200.
+No lost updates were observed.
+Both Order replicas contained three identical records.
+Result: PASSED
+
+Test 4: Order Replica Failure
+Order replica 2 was stopped.
+A new purchase returned HTTP 503.
+Quantity remained 4.
+The number of orders remained 3.
+Result: PASSED
+
+Test 5: Order Replica Recovery
+Order replica 2 was restarted.
+The rejected purchase was retried using the same request ID.
+HTTP status: 200
+Order ID: 4
+Final quantity: 3
+Both Order replicas contained four identical records.
+Result: PASSED
+
+Test 6: Pending Purchase Recovery
+Catalog replica 2 was stopped during the purchase test.
+The purchase returned HTTP 503.
+Frontend, Catalog and Order reads returned HTTP 503
+while the operation was pending.
+
+Catalog replica 2 was restarted.
+The pending purchase was recovered using its request ID.
+HTTP status: 200
+Order ID: 5
+Final quantity: 2
+Both Order replicas contained five identical records.
+No duplicate stock decrement was observed.
+Result: PASSED
+
+Conclusion:
+Synchronous primary-backup replication, idempotent
+purchases, cache invalidation and manual recovery
+worked successfully in the tested scenarios.
+
+Limitations:
+The system uses fixed primary replicas and manual recovery.
+Automatic failover is not implemented.
+Catalog and Order do not share a distributed ACID transaction.
+These tests do not constitute a formal proof of strong
+consistency under every possible failure scenario.

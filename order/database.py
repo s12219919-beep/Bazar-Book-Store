@@ -30,6 +30,17 @@ def initialize_database():
         )
     """)
 
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS purchase_requests (
+            request_id TEXT PRIMARY KEY,
+            book_id INTEGER NOT NULL,
+            stage TEXT NOT NULL,
+            order_id INTEGER UNIQUE,
+            response_json TEXT,
+            status_code INTEGER
+        )
+    """)
+
     conn.commit()
     conn.close()
 

@@ -61,6 +61,16 @@ def initialize_database():
         SELECT id FROM books
     """)
 
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS catalog_operations (
+            request_id TEXT PRIMARY KEY,
+            item_id INTEGER NOT NULL,
+            payload TEXT NOT NULL,
+            result_json TEXT NOT NULL,
+            version INTEGER NOT NULL
+        )
+    """)
+
     conn.commit()
     conn.close()
 

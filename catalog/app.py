@@ -4,6 +4,7 @@ import logging
 import os
 import requests
 import math
+import json
 import threading
 from functools import wraps
 
@@ -439,12 +440,21 @@ def update_book(item_id):
     if not isinstance(data, dict):
         return jsonify({"error": "A JSON object is required"}), 400
 
+    request_id = request.headers.get("Idempotency-Key")
+
+    if request_id and len(request_id) > 128:
+        return jsonify({"error": "Invalid request ID"}), 400
+
+    payload = json.dumps(data, sort_keys=True)
+
     # Forward writes received by Catalog 2 to Catalog 1
     if REPLICA_ID == "2":
         try:
             response = requests.put(
                 f"{PRIMARY_URL}/update/{item_id}",
                 json=data,
+                headers={"Idempotency-Key": request_id}
+                if request_id else {},
                 timeout=25
             )
 
@@ -475,6 +485,62 @@ def update_book(item_id):
 
             if book is None or state is None:
                 return jsonify({"error": "Book not found"}), 404
+
+            if request_id:
+                operation = conn.execute(
+                    """SELECT * FROM catalog_operations
+                       WHERE request_id = ?""",
+                    (request_id,)
+                ).fetchone()
+
+                if operation is not None:
+                    if (
+                        operation["item_id"] != item_id
+                        or operation["payload"] != payload
+                    ):
+                        return jsonify({
+                            "error": "Request ID already used"
+                        }), 409
+
+                    previous = json.loads(
+                        operation["result_json"]
+                    )
+
+                    previous_version = operation["version"]
+
+                    if state["version"] < previous_version:
+                        return jsonify({
+                            "error": "Invalid replication state"
+                        }), 503
+
+                    if (
+                        state["pending"]
+                        and state["version"] == previous_version
+                    ):
+                        conn.rollback()
+
+                        if not invalidate_frontend_cache(
+                            item_id, "begin", previous_version
+                        ):
+                            return jsonify({
+                                "error": "Recovery invalidation failed"
+                            }), 503
+
+                        if not finish_replication(
+                            conn,
+                            item_id,
+                            previous["quantity"],
+                            previous["price"],
+                            previous_version
+                        ):
+                            return jsonify({
+                                "error": "Replication still pending"
+                            }), 503
+
+                    return jsonify({
+                        "message": "Book updated successfully",
+                        "book": previous
+                    }), 200
 
             if state["pending"]:
                 return jsonify({
@@ -538,6 +604,24 @@ def update_book(item_id):
                 (version, item_id)
             )
 
+            result = dict(book)
+            result["quantity"] = quantity
+            result["price"] = price
+
+            if request_id:
+                conn.execute(
+                    """INSERT INTO catalog_operations
+                       (request_id, item_id, payload, result_json, version)
+                       VALUES (?, ?, ?, ?, ?)""",
+                    (
+                        request_id,
+                        item_id,
+                        payload,
+                        json.dumps(result),
+                        version
+                    )
+                )
+
             conn.commit()
             committed = True
 
@@ -549,10 +633,6 @@ def update_book(item_id):
                     "error": "Update pending replication. Do not retry purchase.",
                     "version": version
                 }), 503
-
-            result = dict(book)
-            result["quantity"] = quantity
-            result["price"] = price
 
             return jsonify({
                 "message": "Book updated successfully",

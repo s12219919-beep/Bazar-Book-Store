@@ -1,6 +1,7 @@
 
 from flask import Flask, jsonify, request
 import requests
+import uuid
 import os
 import logging
 import threading
@@ -232,26 +233,33 @@ def clear_cache():
     }), 200
 
 
+
 @app.route("/purchase/<int:item_id>", methods=["POST"])
 def purchase(item_id):
+    request_id = request.headers.get("Idempotency-Key") or uuid.uuid4().hex
+
     try:
         url = get_order_url()
+
+        logger.info("Forwarding purchase to %s", url)
+
         response = requests.post(
             f"{url}/purchase/{item_id}",
-            timeout=10
+            headers={"Idempotency-Key": request_id},
+            timeout=75
         )
 
         result = response.json()
-
-        if response.status_code == 200:
-            logger.info("Book purchased: %s", result.get("book"))
+        result["request_id"] = request_id
 
         return jsonify(result), response.status_code
 
     except requests.RequestException:
-        logger.exception("Order Service is unavailable")
+        logger.exception("Purchase outcome unknown")
+
         return jsonify({
-            "error": "Order Service is unavailable"
+            "error": "Purchase outcome unknown. Retry with the same request ID.",
+            "request_id": request_id
         }), 503
 
 
